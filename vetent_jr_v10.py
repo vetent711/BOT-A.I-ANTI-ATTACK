@@ -2068,10 +2068,25 @@ class VetentAI(commands.Cog):
                 ) as resp:
                     if resp.status == 200:
                         data = await resp.json()
+
+                        # Interactions API REST trả audio trong steps[].content[];
+                        # output_audio.data chỉ là dạng tiện ích ở một số response/SDK.
                         encoded = (data.get("output_audio") or {}).get("data")
                         if not encoded:
+                            for step in data.get("steps") or []:
+                                if step.get("type") != "model_output":
+                                    continue
+                                for part in step.get("content") or []:
+                                    if part.get("type") == "audio" and part.get("data"):
+                                        encoded = part["data"]
+                                        break
+                                if encoded:
+                                    break
+
+                        if not encoded:
                             raise ValueError(
-                                "Gemini TTS trả về HTTP 200 nhưng không có output_audio.data."
+                                "Gemini TTS trả HTTP 200 nhưng không tìm thấy audio "
+                                "trong output_audio.data hoặc steps[].content[].data."
                             )
                         audio = base64.b64decode(encoded)
                         if not audio:
@@ -2401,12 +2416,14 @@ class VetentVoice(commands.Cog):
             return None
         target = member.voice.channel
         voice = member.guild.voice_client
+        connected_now = False
         try:
             if voice is None or not voice.is_connected():
                 if voice is not None:
                     await voice.disconnect(force=True)
                 voice = await target.connect(
                     timeout=30, self_deaf=False, cls=voice_recv.VoiceRecvClient)
+                connected_now = True
             elif voice.channel != target:
                 if any(not m.bot for m in voice.channel.members):
                     await self.say_text(channel, f"Mình đang ở **{voice.channel.name}** với người khác.")
@@ -2416,6 +2433,10 @@ class VetentVoice(commands.Cog):
             log.exception("Voice connect failed")
             await self.say_text(channel, "❌ Không vào được phòng. Kiểm tra quyền Connect/Speak và Render Logs.")
             return None
+
+        # Chờ voice client ổn định một chút sau khi vừa kết nối.
+        if connected_now:
+            await asyncio.sleep(0.6)
 
         # Mặc định vừa vào voice là bật nghe; không cần lệnh !listen on.
         ear = self.bot.get_cog("VetentEar")
