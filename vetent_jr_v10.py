@@ -66,7 +66,7 @@ log = logging.getLogger("VETENT-JR")
 
 # ---------- AI CONFIG ----------
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash-lite").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 AI_GOOGLE_SEARCH_ENABLED = os.getenv("AI_GOOGLE_SEARCH_ENABLED", "true").strip().lower() == "true"
 GEMINI_TTS_MODEL = os.getenv("GEMINI_TTS_MODEL", "gemini-3.8-flash-tts").strip()
 GEMINI_TTS_VOICE = os.getenv("GEMINI_TTS_VOICE", "Kore").strip()
