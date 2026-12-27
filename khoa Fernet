@@ -14,4 +14,4 @@ echo.
 echo Chi copy khoa tu cua so nay truc tiep vao Render Environment:
 echo DRIVE_BACKUP_ENCRYPTION_KEY
  echo Khong gui khoa vao Discord, GitHub, hoac chat.
-pause
+pause 
