@@ -1,0 +1,71 @@
+"""VETENT JR V11 - encrypted, versioned Google Drive backup for AI memory.
+
+The live database remains SQLite on the bot's persistent disk. Drive stores
+compressed, authenticated-encrypted snapshots; it is not the live database.
+"""
+import asyncio
+import gzip
+import io
+import json
+import os
+import re
+from datetime import datetime, timezone, timedelta
+
+BACKUP_INTERVAL_SECONDS = max(300, int(os.getenv("DRIVE_BACKUP_INTERVAL_SECONDS", "600")))
+LATEST_NAME = "VETENT_JR_FULL_MEMORY_LATEST.vjm.enc"
+DAILY_PREFIX = "VETENT_JR_FULL_MEMORY_DAILY_"
+MONTHLY_PREFIX = "VETENT_JR_FULL_MEMORY_MONTHLY_"
+FORMAT = "vetent-jr-full-conversation-memory"
+VERSION = 2
+
+
+def _fernet():
+    key = os.getenv("DRIVE_BACKUP_ENCRYPTION_KEY", "").strip()
+    if not key:
+        raise RuntimeError("Thiếu DRIVE_BACKUP_ENCRYPTION_KEY; từ chối tải backup không mã hóa lên Drive.")
+    try:
+        from cryptography.fernet import Fernet
+        return Fernet(key.encode("ascii"))
+    except Exception as exc:
+        raise RuntimeError("DRIVE_BACKUP_ENCRYPTION_KEY không hợp lệ hoặc thiếu cryptography.") from exc
+
+
+def generate_encryption_key():
+    from cryptography.fernet import Fernet
+    return Fernet.generate_key().decode("ascii")
+
+
+def _make_snapshot(db, secret_re=None):
+    # Called on the bot event loop so all writes on the shared SQLite connection
+    # are serialized with this read snapshot.
+    memories = [dict(guild_id=int(g), user_id=int(u), kind=str(k), content=str(c), created_at=float(t))
+                for g, u, k, c, t in db.execute(
+                    "SELECT guild_id,user_id,kind,content,created_at FROM ai_memory ORDER BY id").fetchall()]
+    history = [dict(guild_id=int(g), user_id=int(u), role=str(r), content=str(c), created_at=float(t))
+               for g, u, r, c, t in db.execute(
+                   "SELECT guild_id,user_id,role,content,created_at FROM ai_chat_history ORDER BY id").fetchall()]
+    return {
+        "format": FORMAT, "version": VERSION,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "memory_count": len(memories), "history_count": len(history),
+        "ai_memory": memories, "ai_chat_history": history,
+    }
+
+
+def _encode_snapshot(snapshot):
+    raw = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    compressed = gzip.compress(raw, compresslevel=6, mtime=0)
+    return _fernet().encrypt(compressed)
+
+
+def _decode_snapshot(payload):
+    try:
+        raw = gzip.decompress(_fernet().decrypt(payload))
+        snapshot = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise ValueError("Không thể giải mã backup: sai khóa hoặc tệp bị hỏng.") from exc
+    if snapshot.get("format") != FORMAT or snapshot.get("version") != VERSION:
+        raise ValueError("Phiên bản/định dạng backup không được hỗ trợ.")
+    if not isinstance(snapshot.get("ai_memory"), list) or not isinstance(snapshot.get("ai_chat_history"), list):
+        raise ValueError("Cấu trúc dữ liệu backup không hợp lệ.")
+    return snapshot
